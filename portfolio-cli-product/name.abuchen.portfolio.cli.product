@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?pde version="3.5"?>
+
+<product name="Portfolio Performance CLI" uid="name.abuchen.portfolio.cli.product" version="0.90.1.qualifier" type="features" includeLaunchers="false" autoIncludeRequirements="true">
+
+   <configIni use="default">
+   </configIni>
+
+   <vm>
+   </vm>
+
+   <plugins>
+   </plugins>
+
+   <features>
+      <feature id="name.abuchen.portfolio.cli.feature"/>
+      <feature id="name.abuchen.zulu.jre.feature"/>
+   </features>
+
+   <configurations>
+   </configurations>
+
+</product>

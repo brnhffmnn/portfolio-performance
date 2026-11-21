@@ -31,7 +31,7 @@
 		<installer.skip>true</installer.skip>
 		<exesigner.skip>true</exesigner.skip>
 		<tsaurl>http://time.certum.pl/</tsaurl>
-		<sonar.skippedModules>name.abuchen.portfolio.feature</sonar.skippedModules>
+		<sonar.skippedModules>name.abuchen.portfolio.feature,name.abuchen.portfolio.cli.feature</sonar.skippedModules>
 		<sonar.exclusions>**/Messages.java,**/name/abuchen/portfolio/model/proto/**</sonar.exclusions>
 		<sonar.organization>buchen-github</sonar.organization>
 		<sonar.host.url>https://sonarcloud.io</sonar.host.url>
@@ -49,6 +49,9 @@
 		<module>../name.abuchen.portfolio</module>
 		<module>../name.abuchen.portfolio.junit</module>
 		<module>../name.abuchen.portfolio.tests</module>
+		<module>../name.abuchen.portfolio.cli</module>
+		<module>../name.abuchen.portfolio.cli.tests</module>
+		<module>../name.abuchen.portfolio.cli.feature</module>
 		<module>../name.abuchen.portfolio.rest</module>
 		<module>../name.abuchen.portfolio.rest.tests</module>
 		<module>../name.abuchen.portfolio.ui</module>
@@ -93,6 +96,7 @@
 			</properties>
 			<modules>
 				<module>../portfolio-product</module>
+				<module>../portfolio-cli-product</module>
 			</modules>
 		</profile>
 		<profile>
@@ -111,6 +115,17 @@
 				<checkstyle.skip>true</checkstyle.skip>
 				<protobuf.execution.phase>none</protobuf.execution.phase>
 			</properties>
+		</profile>
+		<profile>
+			<!--
+				cli-product (activate with -Pcli-product or -Plocal-dev,cli-product)
+				Builds standalone headless CLI archives with bundled Zulu JRE 21 for
+				Linux (x86_64, aarch64) and Windows (x86_64) without building the desktop product.
+			-->
+			<id>cli-product</id>
+			<modules>
+				<module>../portfolio-cli-product</module>
+			</modules>
 		</profile>
 	</profiles>
 

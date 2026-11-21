@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>name.abuchen.portfolio</groupId>
+		<artifactId>portfolio-app</artifactId>
+		<version>0.90.1-SNAPSHOT</version>
+		<relativePath>../portfolio-app</relativePath>
+	</parent>
+
+	<artifactId>portfolio-cli-product</artifactId>
+	<packaging>eclipse-repository</packaging>
+
+	<properties>
+		<sonar.skip>true</sonar.skip>
+	</properties>
+
+	<build>
+		<plugins>
+			<plugin>
+				<artifactId>maven-enforcer-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>enforce-versions</id>
+						<phase>none</phase>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.eclipse.tycho</groupId>
+				<artifactId>target-platform-configuration</artifactId>
+				<configuration>
+					<environments combine.self="override">
+						<environment>
+							<os>linux</os>
+							<ws>gtk</ws>
+							<arch>x86_64</arch>
+						</environment>
+						<environment>
+							<os>linux</os>
+							<ws>gtk</ws>
+							<arch>aarch64</arch>
+						</environment>
+						<environment>
+							<os>win32</os>
+							<ws>win32</ws>
+							<arch>x86_64</arch>
+						</environment>
+					</environments>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.eclipse.tycho</groupId>
+				<artifactId>tycho-p2-repository-plugin</artifactId>
+				<version>${tycho-version}</version>
+				<configuration>
+					<includeAllDependencies>true</includeAllDependencies>
+					<createArtifactRepository>true</createArtifactRepository>
+					<compress>true</compress>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.eclipse.tycho</groupId>
+				<artifactId>tycho-p2-director-plugin</artifactId>
+				<version>${tycho-version}</version>
+				<executions>
+					<execution>
+						<id>materialize-cli-products</id>
+						<phase>package</phase>
+						<goals>
+							<goal>materialize-products</goal>
+						</goals>
+					</execution>
+				</executions>
+				<configuration>
+					<products>
+						<product>
+							<id>name.abuchen.portfolio.cli.product</id>
+							<rootFolder>portfolio-cli</rootFolder>
+							<archiveFileName>PortfolioPerformanceCLI-${project.version}</archiveFileName>
+						</product>
+					</products>
+					<parallel>true</parallel>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-antrun-plugin</artifactId>
+				<version>3.2.0</version>
+				<executions>
+					<execution>
+						<id>assemble-standalone-cli-distributions</id>
+						<phase>package</phase>
+						<goals>
+							<goal>run</goal>
+						</goals>
+						<configuration>
+							<target>
+								<property name="products.dir" value="${project.build.directory}/products/name.abuchen.portfolio.cli.product" />
+								<property name="dist.dir" value="${project.build.directory}/dist" />
+								<mkdir dir="${dist.dir}" />
+
+								<macrodef name="assemble-linux-cli">
+									<attribute name="arch" />
+									<sequential>
+										<local name="src.dir" />
+										<local name="stage.dir" />
+										<local name="jre.ok" />
+										<local name="cli.jar.ok" />
+										<property name="src.dir" value="${products.dir}/linux/gtk/@{arch}/portfolio-cli" />
+										<property name="stage.dir" value="${dist.dir}/linux-@{arch}/portfolio-cli" />
+
+										<delete dir="${stage.dir}" />
+										<mkdir dir="${stage.dir}/lib" />
+										<mkdir dir="${stage.dir}/jre" />
+
+										<!-- Copy resolved headless runtime JARs (exclude legacy PDFBox 1.8 to avoid flat-classpath conflicts and any UI/source jars) -->
+										<copy todir="${stage.dir}/lib" flatten="true">
+											<fileset dir="${src.dir}/plugins" includes="*.jar">
+												<exclude name="name.abuchen.portfolio.pdfbox1_*" />
+												<exclude name="org.apache.pdfbox_1.*" />
+												<exclude name="org.apache.pdfbox.fontbox_1.*" />
+												<exclude name="org.apache.pdfbox.jempbox_1.*" />
+												<exclude name="org.eclipse.swt*" />
+												<exclude name="*.source_*.jar" />
+											</fileset>
+										</copy>
+
+										<!-- Extract bundled Zulu JRE 21 for this Linux architecture -->
+										<copy todir="${stage.dir}/jre">
+											<fileset dir="${src.dir}/plugins" includes="name.abuchen.zulu.jre.linux.@{arch}_*/jre/**" />
+											<cutdirsmapper dirs="2" />
+										</copy>
+
+										<!-- Copy POSIX launcher and README -->
+										<copy file="${project.basedir}/launchers/portfolio-cli" tofile="${stage.dir}/portfolio-cli" />
+										<fixcrlf file="${stage.dir}/portfolio-cli" eol="lf" />
+										<copy file="${project.basedir}/../name.abuchen.portfolio.cli/README.md" tofile="${stage.dir}/README.md" />
+
+										<!-- Set executable permissions in staged tree -->
+										<chmod file="${stage.dir}/portfolio-cli" perm="755" />
+										<chmod dir="${stage.dir}/jre/bin" includes="*" perm="755" />
+										<chmod dir="${stage.dir}/jre/lib" includes="jexec,jspawnhelper" perm="755" />
+
+										<!-- Verify bundled JRE and CLI jar exist -->
+										<available file="${stage.dir}/jre/bin/java" property="jre.ok" />
+										<fail unless="jre.ok" message="Bundled Linux JRE missing at ${stage.dir}/jre/bin/java" />
+										<pathconvert property="cli.jar.ok" setonempty="false">
+											<fileset dir="${stage.dir}/lib" includes="name.abuchen.portfolio.cli_*.jar" />
+										</pathconvert>
+										<fail unless="cli.jar.ok" message="CLI jar missing in ${stage.dir}/lib" />
+
+										<!-- Create Linux .tar.gz preserving executable file modes -->
+										<tar destfile="${dist.dir}/PortfolioPerformanceCLI-${project.version}-linux-@{arch}.tar.gz" compression="gzip" longfile="gnu">
+											<tarfileset dir="${stage.dir}" prefix="portfolio-cli" filemode="755">
+												<include name="portfolio-cli" />
+												<include name="jre/bin/**" />
+												<include name="jre/lib/jexec" />
+												<include name="jre/lib/jspawnhelper" />
+											</tarfileset>
+											<tarfileset dir="${stage.dir}" prefix="portfolio-cli">
+												<exclude name="portfolio-cli" />
+												<exclude name="jre/bin/**" />
+												<exclude name="jre/lib/jexec" />
+												<exclude name="jre/lib/jspawnhelper" />
+											</tarfileset>
+										</tar>
+									</sequential>
+								</macrodef>
+
+								<assemble-linux-cli arch="x86_64" />
+								<assemble-linux-cli arch="aarch64" />
+
+								<!-- Assemble Windows x86_64 distribution -->
+								<property name="win.src.dir" value="${products.dir}/win32/win32/x86_64/portfolio-cli" />
+								<property name="win.stage.dir" value="${dist.dir}/win32-x86_64/portfolio-cli" />
+
+								<delete dir="${win.stage.dir}" />
+								<mkdir dir="${win.stage.dir}/lib" />
+								<mkdir dir="${win.stage.dir}/jre" />
+
+								<copy todir="${win.stage.dir}/lib" flatten="true">
+									<fileset dir="${win.src.dir}/plugins" includes="*.jar">
+										<exclude name="name.abuchen.portfolio.pdfbox1_*" />
+										<exclude name="org.apache.pdfbox_1.*" />
+										<exclude name="org.apache.pdfbox.fontbox_1.*" />
+										<exclude name="org.apache.pdfbox.jempbox_1.*" />
+										<exclude name="org.eclipse.swt*" />
+										<exclude name="*.source_*.jar" />
+									</fileset>
+								</copy>
+
+								<copy todir="${win.stage.dir}/jre">
+									<fileset dir="${win.src.dir}/plugins" includes="name.abuchen.zulu.jre.win32.x86_64_*/jre/**" />
+									<cutdirsmapper dirs="2" />
+								</copy>
+
+								<copy file="${project.basedir}/launchers/portfolio-cli.cmd" tofile="${win.stage.dir}/portfolio-cli.cmd" />
+								<fixcrlf file="${win.stage.dir}/portfolio-cli.cmd" eol="crlf" />
+								<copy file="${project.basedir}/launchers/portfolio-cli" tofile="${win.stage.dir}/portfolio-cli" />
+								<fixcrlf file="${win.stage.dir}/portfolio-cli" eol="lf" />
+								<copy file="${project.basedir}/../name.abuchen.portfolio.cli/README.md" tofile="${win.stage.dir}/README.md" />
+
+								<available file="${win.stage.dir}/jre/bin/java.exe" property="win.jre.ok" />
+								<fail unless="win.jre.ok" message="Bundled Windows JRE missing at ${win.stage.dir}/jre/bin/java.exe" />
+								<pathconvert property="win.cli.jar.ok" setonempty="false">
+									<fileset dir="${win.stage.dir}/lib" includes="name.abuchen.portfolio.cli_*.jar" />
+								</pathconvert>
+								<fail unless="win.cli.jar.ok" message="CLI jar missing in ${win.stage.dir}/lib" />
+
+								<zip destfile="${dist.dir}/PortfolioPerformanceCLI-${project.version}-win32-x86_64.zip">
+									<zipfileset dir="${win.stage.dir}" prefix="portfolio-cli" />
+								</zip>
+							</target>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>build-helper-maven-plugin</artifactId>
+				<version>3.8.0</version>
+				<executions>
+					<execution>
+						<id>attach-cli-archives</id>
+						<phase>package</phase>
+						<goals>
+							<goal>attach-artifact</goal>
+						</goals>
+						<configuration>
+							<artifacts>
+								<artifact>
+									<file>${project.build.directory}/dist/PortfolioPerformanceCLI-${project.version}-linux-x86_64.tar.gz</file>
+									<classifier>linux-x86_64</classifier>
+									<type>tar.gz</type>
+								</artifact>
+								<artifact>
+									<file>${project.build.directory}/dist/PortfolioPerformanceCLI-${project.version}-linux-aarch64.tar.gz</file>
+									<classifier>linux-aarch64</classifier>
+									<type>tar.gz</type>
+								</artifact>
+								<artifact>
+									<file>${project.build.directory}/dist/PortfolioPerformanceCLI-${project.version}-win32-x86_64.zip</file>
+									<classifier>win32-x86_64</classifier>
+									<type>zip</type>
+								</artifact>
+							</artifacts>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+		</plugins>
+	</build>
+</project>

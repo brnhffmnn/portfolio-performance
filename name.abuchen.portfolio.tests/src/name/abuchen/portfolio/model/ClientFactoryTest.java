@@ -207,4 +207,19 @@ public class ClientFactoryTest
         assertTrue(flags.contains(SaveFlag.XML));
         assertTrue(flags.contains(SaveFlag.ID_REFERENCES));
     }
+
+    @Test
+    public void testSaveNewClientAndGetSaveFlags() throws IOException
+    {
+        var client = new Client();
+        assertTrue(ClientFactory.getSaveFlags(client).isEmpty());
+
+        var xmlFile = tempFolder.newFile("fresh.xml");
+        ClientFactory.save(client, xmlFile);
+        assertEquals(EnumSet.of(SaveFlag.XML), ClientFactory.getSaveFlags(client));
+
+        var binFile = tempFolder.newFile("fresh.portfolio");
+        ClientFactory.saveAs(client, binFile, null, ClientFileType.BINARY.getFlags());
+        assertEquals(EnumSet.of(SaveFlag.BINARY, SaveFlag.COMPRESSED), ClientFactory.getSaveFlags(client));
+    }
 }

@@ -1,8 +1,8 @@
 package name.abuchen.portfolio;
 
 import java.util.List;
+import java.util.function.Consumer;
 
-import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.MultiStatus;
 import org.eclipse.core.runtime.Platform;
@@ -16,8 +16,20 @@ public class PortfolioLog
      */
     private static final String PLUGIN_ID = "name.abuchen.portfolio"; //$NON-NLS-1$
 
+    private static volatile Consumer<IStatus> fallbackLogger = System.err::println; // NOSONAR
+
     private PortfolioLog()
     {
+    }
+
+    /**
+     * Configures the logger used when the Eclipse Platform log is not available
+     * (e.g. headless CLI or standalone unit tests). Passing {@code null}
+     * restores the default stderr logger.
+     */
+    public static void setFallbackLogger(Consumer<IStatus> logger)
+    {
+        fallbackLogger = logger != null ? logger : System.err::println; // NOSONAR
     }
 
     private static void log(IStatus status)
@@ -28,9 +40,9 @@ public class PortfolioLog
         }
         catch (NullPointerException | IllegalArgumentException e)
         {
-            // when running unit tests via Infinitest, the platform log is not
-            // available
-            System.err.println(status); // NOSONAR
+            // when running unit tests via Infinitest or headless CLI, the
+            // platform log is not available
+            fallbackLogger.accept(status);
         }
     }
 
@@ -53,9 +65,8 @@ public class PortfolioLog
      */
     public static void error(List<? extends Throwable> errors)
     {
-        ILog log = Platform.getLog(FrameworkUtil.getBundle(PortfolioLog.class));
         for (Throwable t : errors)
-            log.log(new Status(IStatus.ERROR, PLUGIN_ID, t.getMessage(), t));
+            log(new Status(IStatus.ERROR, PLUGIN_ID, t.getMessage(), t));
     }
 
     /**
@@ -69,9 +80,8 @@ public class PortfolioLog
         StackWalker walker = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
         Class<?> callerClass = walker.getCallerClass();
 
-        ILog log = Platform.getLog(FrameworkUtil.getBundle(PortfolioLog.class));
         for (Throwable t : errors)
-            log.log(new Status(IStatus.ERROR, PLUGIN_ID, "[" + callerClass.getSimpleName() + "] " + t.getMessage())); //$NON-NLS-1$ //$NON-NLS-2$
+            log(new Status(IStatus.ERROR, PLUGIN_ID, "[" + callerClass.getSimpleName() + "] " + t.getMessage())); //$NON-NLS-1$ //$NON-NLS-2$
     }
 
     /**

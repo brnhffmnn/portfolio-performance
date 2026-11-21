@@ -674,12 +674,16 @@ public class ClientFactory
         return load(new ByteArrayInputStream(out.toByteArray()));
     }
 
+    public static Set<SaveFlag> getSaveFlags(Client client)
+    {
+        Set<SaveFlag> flags = client.getSaveFlags();
+        return flags.isEmpty() ? Collections.emptySet() : Collections.unmodifiableSet(EnumSet.copyOf(flags));
+    }
+
     public static void save(final Client client, final File file) throws IOException
     {
-        Set<SaveFlag> flags = EnumSet.copyOf(client.getSaveFlags());
-
-        if (flags.isEmpty())
-            flags.add(SaveFlag.XML);
+        Set<SaveFlag> flags = client.getSaveFlags().isEmpty() ? EnumSet.of(SaveFlag.XML)
+                        : EnumSet.copyOf(client.getSaveFlags());
 
         if (flags.contains(SaveFlag.ENCRYPTED) && client.getSecret() == null)
             throw new IOException(Messages.MsgPasswordMissing);
@@ -690,25 +694,23 @@ public class ClientFactory
     public static void saveAs(final Client client, final File file, char[] password, Set<SaveFlag> flags)
                     throws IOException
     {
-        if (flags.isEmpty())
-            flags.add(SaveFlag.XML);
+        Set<SaveFlag> effectiveFlags = flags.isEmpty() ? EnumSet.of(SaveFlag.XML) : EnumSet.copyOf(flags);
 
-        if (flags.contains(SaveFlag.ENCRYPTED) && password == null)
+        if (effectiveFlags.contains(SaveFlag.ENCRYPTED) && password == null)
             throw new IOException(Messages.MsgPasswordMissing);
 
-        writeFile(client, file, password, flags, true);
+        writeFile(client, file, password, effectiveFlags, true);
     }
 
     public static void exportAs(final Client client, final File file, char[] password, Set<SaveFlag> flags)
                     throws IOException
     {
-        if (flags.isEmpty())
-            flags.add(SaveFlag.XML);
+        Set<SaveFlag> effectiveFlags = flags.isEmpty() ? EnumSet.of(SaveFlag.XML) : EnumSet.copyOf(flags);
 
-        if (flags.contains(SaveFlag.ENCRYPTED) && password == null)
+        if (effectiveFlags.contains(SaveFlag.ENCRYPTED) && password == null)
             throw new IOException(Messages.MsgPasswordMissing);
 
-        writeFile(client, file, password, flags, false);
+        writeFile(client, file, password, effectiveFlags, false);
     }
 
     private static void writeFile(final Client client, final File file, char[] password, Set<SaveFlag> flags,
@@ -731,7 +733,7 @@ public class ClientFactory
             {
                 // On OS X fcntl does not support locking files on AFP or SMB
                 // https://bugs.openjdk.org/browse/JDK-8167023
-                if (!Platform.getOS().equals(Platform.OS_MACOSX))
+                if (!isMacOs())
                     lock = channel.tryLock();
             }
             catch (IOException e)
@@ -757,6 +759,22 @@ public class ClientFactory
                 client.getSaveFlags().addAll(flags);
             }
         }
+    }
+
+    private static boolean isMacOs()
+    {
+        try
+        {
+            String os = Platform.getOS();
+            if (os != null)
+                return Platform.OS_MACOSX.equals(os);
+        }
+        catch (RuntimeException ignore)
+        {
+            // running outside an OSGi/Equinox runtime; fall back to os.name
+        }
+
+        return System.getProperty("os.name", "").toLowerCase(Locale.US).contains("mac"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
     }
 
     private static ClientPersister buildPersister(Set<SaveFlag> flags, char[] password)

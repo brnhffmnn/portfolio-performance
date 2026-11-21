@@ -1,0 +1,48 @@
+#!/usr/bin/env sh
+set -eu
+
+# Resolve symlinks portably (POSIX sh) so APP_HOME always locates the bundled JRE and libs.
+SCRIPT="$0"
+if [ ! -e "$SCRIPT" ]; then
+    RESOLVED=$(command -v -- "$SCRIPT" 2>/dev/null || true)
+    if [ -n "$RESOLVED" ]; then
+        SCRIPT="$RESOLVED"
+    fi
+fi
+
+while [ -L "$SCRIPT" ]; do
+    LINK_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT")" && pwd)
+    TARGET=$(readlink "$SCRIPT")
+    case "$TARGET" in
+        /*) SCRIPT="$TARGET" ;;
+        *)  SCRIPT="$LINK_DIR/$TARGET" ;;
+    esac
+done
+APP_HOME=$(CDPATH= cd -- "$(dirname -- "$SCRIPT")" && pwd)
+
+# Always use the bundled JRE; never depend on a system-wide Java installation.
+if [ -x "$APP_HOME/jre/bin/java" ]; then
+    JAVA_EXE="$APP_HOME/jre/bin/java"
+    CLASSPATH="$APP_HOME/lib/*"
+elif [ -x "$APP_HOME/jre/bin/java.exe" ]; then
+    JAVA_EXE="$APP_HOME/jre/bin/java.exe"
+    if command -v cygpath >/dev/null 2>&1; then
+        WIN_HOME=$(cygpath -w "$APP_HOME")
+        CLASSPATH="$WIN_HOME\\lib\\*"
+    else
+        CLASSPATH="$APP_HOME/lib/*"
+    fi
+else
+    echo "Error: Bundled Java runtime not found under '$APP_HOME/jre/bin'." >&2
+    exit 1
+fi
+
+# shellcheck disable=SC2086
+exec "$JAVA_EXE" \
+    -XX:+IgnoreUnrecognizedVMOptions \
+    -Djava.awt.headless=true \
+    -Djdk.xml.elementAttributeLimit=0 \
+    -Dfile.encoding=UTF-8 \
+    ${PORTFOLIO_CLI_OPTS:-} \
+    -cp "$CLASSPATH" \
+    name.abuchen.portfolio.cli.PortfolioCliMain "$@"
