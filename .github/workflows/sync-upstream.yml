@@ -2,8 +2,8 @@ name: Sync Upstream
 
 on:
   schedule:
-    # Run daily at 06:00 UTC to pull upstream changes and mirror new upstream release tags
-    - cron: '0 6 * * *'
+    # Run every two weeks (1st and 15th of each month at 06:00 UTC) to pull upstream changes and mirror new release tags
+    - cron: '0 6 1,15 * *'
   workflow_dispatch:
     inputs:
       dry_run:
