@@ -1,0 +1,111 @@
+name: Sync Upstream
+
+on:
+  schedule:
+    # Run daily at 06:00 UTC to pull upstream changes and mirror new upstream release tags
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run sync and tag detection locally without pushing or triggering releases'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync from Upstream
+    if: github.repository != 'portfolio-performance/portfolio'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      branch_updated: ${{ steps.sync.outputs.branch_updated }}
+      new_tags: ${{ steps.sync.outputs.new_tags }}
+      should_call_release: ${{ steps.sync.outputs.should_call_release }}
+    steps:
+      - name: Resolve upstream repository metadata
+        id: upstream
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FALLBACK_REPO: portfolio-performance/portfolio
+          FALLBACK_BRANCH: master
+        run: |
+          set -euo pipefail
+          REPO_JSON="$(gh api "repos/${GITHUB_REPOSITORY}")"
+          PARENT_REPO="$(printf '%s\n' "${REPO_JSON}" | jq -r '.parent.full_name // empty')"
+          PARENT_BRANCH="$(printf '%s\n' "${REPO_JSON}" | jq -r '.parent.default_branch // empty')"
+          TARGET_BRANCH="$(printf '%s\n' "${REPO_JSON}" | jq -r '.default_branch // empty')"
+
+          UPSTREAM_REPO="${PARENT_REPO:-${FALLBACK_REPO}}"
+          UPSTREAM_BRANCH="${PARENT_BRANCH:-${FALLBACK_BRANCH}}"
+          TARGET_BRANCH="${TARGET_BRANCH:-master}"
+
+          echo "repo=${UPSTREAM_REPO}" >> "${GITHUB_OUTPUT}"
+          echo "branch=${UPSTREAM_BRANCH}" >> "${GITHUB_OUTPUT}"
+          echo "target_branch=${TARGET_BRANCH}" >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout repository with full history and tags
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.upstream.outputs.target_branch }}
+          fetch-depth: 0
+          fetch-tags: true
+          # Optional PAT (repo + workflow scopes) allows syncing upstream .github/workflows/ edits
+          # and natively triggers on: push: tags workflows. Without it, GITHUB_TOKEN is used and
+          # the downstream release-cli job invokes cli-release.yml via workflow_call.
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+
+      - name: Configure git identity
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Merge upstream changes and copy new release tags
+        id: sync
+        shell: bash
+        env:
+          UPSTREAM_REPO: ${{ steps.upstream.outputs.repo }}
+          UPSTREAM_BRANCH: ${{ steps.upstream.outputs.branch }}
+          TARGET_BRANCH: ${{ steps.upstream.outputs.target_branch }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+          HAS_CUSTOM_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          ARGS=(
+            --upstream-url "https://github.com/${UPSTREAM_REPO}.git"
+            --upstream-repo "${UPSTREAM_REPO}"
+            --upstream-branch "${UPSTREAM_BRANCH}"
+            --target-branch "${TARGET_BRANCH}"
+          )
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            ARGS+=(--dry-run)
+          fi
+          if [[ "${HAS_CUSTOM_TOKEN}" == "true" ]]; then
+            ARGS+=(--using-custom-token)
+          fi
+
+          python3 -B .github/scripts/sync_upstream.py "${ARGS[@]}"
+
+  release-cli:
+    name: Release CLI (${{ matrix.tag }})
+    needs: sync
+    if: needs.sync.outputs.should_call_release == 'true' && needs.sync.outputs.new_tags != '[]'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJson(needs.sync.outputs.new_tags || '[]') }}
+    uses: ./.github/workflows/cli-release.yml
+    with:
+      tag: ${{ matrix.tag }}

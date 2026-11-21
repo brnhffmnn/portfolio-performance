@@ -11,6 +11,12 @@ on:
         description: 'Optional CLI version label for manual build (defaults to POM version)'
         required: false
         type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Existing git tag to build and publish as a GitHub Release'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -21,8 +27,12 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       cli_version: ${{ steps.version.outputs.cli_version }}
+      tag_name: ${{ steps.version.outputs.tag_name }}
+      artifact_name: ${{ steps.version.outputs.artifact_name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_call' && format('refs/tags/{0}', inputs.tag) || '' }}
 
       - name: Cache Maven artifacts
         uses: actions/cache@v6
@@ -48,17 +58,24 @@ jobs:
         id: version
         shell: bash
         env:
-          INPUT_VERSION: ${{ inputs.version }}
+          CALL_TAG: ${{ github.event_name == 'workflow_call' && inputs.tag || '' }}
+          INPUT_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            RAW_TAG="${GITHUB_REF_NAME}"
-            VERSION="${RAW_TAG#cli-}"
+          TAG_NAME=""
+          if [[ -n "${CALL_TAG}" ]]; then
+            TAG_NAME="${CALL_TAG}"
+          elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+          fi
+
+          if [[ -n "${TAG_NAME}" ]]; then
+            VERSION="${TAG_NAME#cli-}"
             VERSION="${VERSION#cli/}"
             VERSION="${VERSION#v}"
             VERSION="${VERSION//\//-}"
             if [[ -z "${VERSION}" ]]; then
-              VERSION="${RAW_TAG//\//-}"
+              VERSION="${TAG_NAME//\//-}"
             fi
           elif [[ -n "${INPUT_VERSION}" ]]; then
             VERSION="${INPUT_VERSION}"
@@ -71,7 +88,10 @@ jobs:
             exit 1
           fi
 
+          ARTIFACT_SUFFIX="${VERSION:-snapshot}"
           echo "cli_version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "tag_name=${TAG_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "artifact_name=portfolio-cli-artifacts-${ARTIFACT_SUFFIX}" >> "${GITHUB_OUTPUT}"
 
       - name: Build, test, and package standalone CLI distributions
         shell: bash
@@ -110,7 +130,7 @@ jobs:
       - name: Upload CLI action artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: portfolio-cli-artifacts
+          name: ${{ steps.version.outputs.artifact_name }}
           path: cli-release-assets/*
           if-no-files-found: error
 
@@ -122,7 +142,7 @@ jobs:
       - name: Download CLI action artifacts
         uses: actions/download-artifact@v8
         with:
-          name: portfolio-cli-artifacts
+          name: ${{ needs.build-cli.outputs.artifact_name }}
           path: dist
 
       - name: Verify checksums and run Linux x86_64 CLI without system JRE
@@ -179,7 +199,7 @@ jobs:
       - name: Download CLI action artifacts
         uses: actions/download-artifact@v8
         with:
-          name: portfolio-cli-artifacts
+          name: ${{ needs.build-cli.outputs.artifact_name }}
           path: dist
 
       - name: Verify checksum and run Windows x86_64 CLI without system JRE
@@ -253,7 +273,7 @@ jobs:
       - build-cli
       - verify-linux
       - verify-windows
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_call'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -261,17 +281,22 @@ jobs:
       - name: Download CLI action artifacts
         uses: actions/download-artifact@v8
         with:
-          name: portfolio-cli-artifacts
+          name: ${{ needs.build-cli.outputs.artifact_name }}
           path: release-assets
 
       - name: Publish GitHub Release with CLI artifacts
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ needs.build-cli.outputs.tag_name }}
           CLI_VERSION: ${{ needs.build-cli.outputs.cli_version }}
         run: |
           set -euo pipefail
+          if [[ -z "${TAG_NAME}" ]]; then
+            echo "Cannot publish release: resolved tag name is empty" >&2
+            exit 1
+          fi
+
           ls -lh release-assets/
 
           PRERELEASE_FLAG=()
