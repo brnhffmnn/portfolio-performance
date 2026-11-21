@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_call' && format('refs/tags/{0}', inputs.tag) || '' }}
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
 
       - name: Cache Maven artifacts
         uses: actions/cache@v6
@@ -58,8 +58,8 @@ jobs:
         id: version
         shell: bash
         env:
-          CALL_TAG: ${{ github.event_name == 'workflow_call' && inputs.tag || '' }}
-          INPUT_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+          CALL_TAG: ${{ inputs.tag || '' }}
+          INPUT_VERSION: ${{ inputs.version || '' }}
         run: |
           set -euo pipefail
           TAG_NAME=""
@@ -273,7 +273,7 @@ jobs:
       - build-cli
       - verify-linux
       - verify-windows
-    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_call'
+    if: needs.build-cli.outputs.tag_name != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
