@@ -80,7 +80,7 @@
 						<product>
 							<id>name.abuchen.portfolio.cli.product</id>
 							<rootFolder>portfolio-cli</rootFolder>
-							<archiveFileName>PortfolioPerformanceCLI-${project.version}</archiveFileName>
+							<archiveFileName>PortfolioPerformanceCLI-${cli.dist.version}</archiveFileName>
 						</product>
 					</products>
 					<parallel>true</parallel>
@@ -101,6 +101,7 @@
 							<target>
 								<property name="products.dir" value="${project.build.directory}/products/name.abuchen.portfolio.cli.product" />
 								<property name="dist.dir" value="${project.build.directory}/dist" />
+								<delete dir="${dist.dir}" />
 								<mkdir dir="${dist.dir}" />
 
 								<macrodef name="assemble-linux-cli">
@@ -154,7 +155,7 @@
 										<fail unless="cli.jar.ok" message="CLI jar missing in ${stage.dir}/lib" />
 
 										<!-- Create Linux .tar.gz preserving executable file modes -->
-										<tar destfile="${dist.dir}/PortfolioPerformanceCLI-${project.version}-linux-@{arch}.tar.gz" compression="gzip" longfile="gnu">
+										<tar destfile="${dist.dir}/PortfolioPerformanceCLI-${cli.dist.version}-linux-@{arch}.tar.gz" compression="gzip" longfile="gnu">
 											<tarfileset dir="${stage.dir}" prefix="portfolio-cli" filemode="755">
 												<include name="portfolio-cli" />
 												<include name="jre/bin/**" />
@@ -211,7 +212,7 @@
 								</pathconvert>
 								<fail unless="win.cli.jar.ok" message="CLI jar missing in ${win.stage.dir}/lib" />
 
-								<zip destfile="${dist.dir}/PortfolioPerformanceCLI-${project.version}-win32-x86_64.zip">
+								<zip destfile="${dist.dir}/PortfolioPerformanceCLI-${cli.dist.version}-win32-x86_64.zip">
 									<zipfileset dir="${win.stage.dir}" prefix="portfolio-cli" />
 								</zip>
 							</target>
@@ -233,17 +234,17 @@
 						<configuration>
 							<artifacts>
 								<artifact>
-									<file>${project.build.directory}/dist/PortfolioPerformanceCLI-${project.version}-linux-x86_64.tar.gz</file>
+									<file>${project.build.directory}/dist/PortfolioPerformanceCLI-${cli.dist.version}-linux-x86_64.tar.gz</file>
 									<classifier>linux-x86_64</classifier>
 									<type>tar.gz</type>
 								</artifact>
 								<artifact>
-									<file>${project.build.directory}/dist/PortfolioPerformanceCLI-${project.version}-linux-aarch64.tar.gz</file>
+									<file>${project.build.directory}/dist/PortfolioPerformanceCLI-${cli.dist.version}-linux-aarch64.tar.gz</file>
 									<classifier>linux-aarch64</classifier>
 									<type>tar.gz</type>
 								</artifact>
 								<artifact>
-									<file>${project.build.directory}/dist/PortfolioPerformanceCLI-${project.version}-win32-x86_64.zip</file>
+									<file>${project.build.directory}/dist/PortfolioPerformanceCLI-${cli.dist.version}-win32-x86_64.zip</file>
 									<classifier>win32-x86_64</classifier>
 									<type>zip</type>
 								</artifact>

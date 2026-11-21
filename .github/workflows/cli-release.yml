@@ -1,0 +1,293 @@
+name: CLI Release
+
+on:
+  push:
+    tags:
+      - '**'
+      - '!rest-api-*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional CLI version label for manual build (defaults to POM version)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-cli:
+    name: Build & Test CLI
+    runs-on: ubuntu-latest
+    outputs:
+      cli_version: ${{ steps.version.outputs.cli_version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache Maven artifacts
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-mvn-cli-${{ hashFiles('**/pom.xml', '**/*.target') }}
+          restore-keys: |
+            ${{ runner.os }}-mvn-cli-
+            ${{ runner.os }}-mvn-
+
+      - name: Set up Zulu JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: 21
+          distribution: zulu
+
+      - name: Set up Maven 3.9.16
+        uses: stCarolas/setup-maven@v5
+        with:
+          maven-version: 3.9.16
+
+      - name: Resolve CLI release version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            RAW_TAG="${GITHUB_REF_NAME}"
+            VERSION="${RAW_TAG#cli-}"
+            VERSION="${VERSION#cli/}"
+            VERSION="${VERSION#v}"
+            VERSION="${VERSION//\//-}"
+            if [[ -z "${VERSION}" ]]; then
+              VERSION="${RAW_TAG//\//-}"
+            fi
+          elif [[ -n "${INPUT_VERSION}" ]]; then
+            VERSION="${INPUT_VERSION}"
+          else
+            VERSION=""
+          fi
+
+          if [[ -n "${VERSION}" && ! "${VERSION}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Invalid CLI version label: ${VERSION}" >&2
+            exit 1
+          fi
+
+          echo "cli_version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build, test, and package standalone CLI distributions
+        shell: bash
+        env:
+          CLI_VERSION: ${{ steps.version.outputs.cli_version }}
+        run: |
+          set -euo pipefail
+          VERSION_ARG=()
+          if [[ -n "${CLI_VERSION}" ]]; then
+            VERSION_ARG+=("-Dcli.dist.version=${CLI_VERSION}")
+          fi
+
+          mvn clean verify \
+            --batch-mode \
+            -Plocal-dev,cli-product \
+            -Dcheckstyle.skip=false \
+            ${VERSION_ARG[@]+"${VERSION_ARG[@]}"} \
+            -pl :portfolio-target-definition,:name.abuchen.portfolio.pdfbox1,:name.abuchen.portfolio.pdfbox3,:name.abuchen.portfolio,:name.abuchen.portfolio.junit,:name.abuchen.portfolio.cli,:name.abuchen.portfolio.cli.tests,:name.abuchen.portfolio.cli.feature,:portfolio-cli-product \
+            -am \
+            --file portfolio-app/pom.xml
+
+      - name: Stage artifacts and generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf cli-release-assets
+          mkdir -p cli-release-assets
+          cp portfolio-cli-product/target/dist/PortfolioPerformanceCLI-*.tar.gz cli-release-assets/
+          cp portfolio-cli-product/target/dist/PortfolioPerformanceCLI-*.zip cli-release-assets/
+          (
+            cd cli-release-assets
+            sha256sum PortfolioPerformanceCLI-* > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+
+      - name: Upload CLI action artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: portfolio-cli-artifacts
+          path: cli-release-assets/*
+          if-no-files-found: error
+
+  verify-linux:
+    name: Smoke-test Linux CLI (no system JRE)
+    needs: build-cli
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download CLI action artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: portfolio-cli-artifacts
+          path: dist
+
+      - name: Verify checksums and run Linux x86_64 CLI without system JRE
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ needs.build-cli.outputs.cli_version }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+
+          WORKDIR="$(mktemp -d)"
+          trap 'rm -rf "${WORKDIR}"' EXIT
+
+          tar -xzf dist/PortfolioPerformanceCLI-*-linux-x86_64.tar.gz -C "${WORKDIR}"
+          CLI="${WORKDIR}/portfolio-cli/portfolio-cli"
+
+          MIN_BIN="${WORKDIR}/minbin"
+          mkdir -p "${MIN_BIN}" "${WORKDIR}/home"
+          for tool in sh dirname readlink basename; do
+            ln -s "$(command -v "${tool}")" "${MIN_BIN}/${tool}"
+          done
+
+          if env -i PATH="${MIN_BIN}" sh -c 'command -v java' 2>/dev/null; then
+            echo "Expected no system java on stripped PATH" >&2
+            exit 1
+          fi
+
+          run_no_jre() {
+            env -i HOME="${WORKDIR}/home" PATH="${MIN_BIN}" "$@"
+          }
+
+          VERSION_JSON="$(run_no_jre "${CLI}" --version --json)"
+          echo "${VERSION_JSON}"
+          if [[ -n "${EXPECTED_VERSION}" ]]; then
+            ACTUAL_VERSION="$(printf '%s\n' "${VERSION_JSON}" | jq -r '.version')"
+            if [[ "${ACTUAL_VERSION}" != "${EXPECTED_VERSION}" ]]; then
+              echo "Expected CLI version '${EXPECTED_VERSION}', got '${ACTUAL_VERSION}'" >&2
+              exit 1
+            fi
+          fi
+
+          run_no_jre "${CLI}" init "${WORKDIR}/sample.xml" --base-currency EUR --account Cash --portfolio Depot
+          run_no_jre "${CLI}" securities add "${WORKDIR}/sample.xml" --name "Test ETF" --isin IE00BK5BQT80 --currency EUR
+          run_no_jre "${CLI}" convert "${WORKDIR}/sample.xml" "${WORKDIR}/sample.portfolio"
+          run_no_jre "${CLI}" convert "${WORKDIR}/sample.portfolio" "${WORKDIR}/sample-enc.portfolio" --format binary-aes256 --new-password ci-secret
+          run_no_jre "${CLI}" --json info "${WORKDIR}/sample-enc.portfolio" --password ci-secret
+          run_no_jre "${CLI}" validate "${WORKDIR}/sample-enc.portfolio" --password ci-secret --strict
+
+  verify-windows:
+    name: Smoke-test Windows CLI (no system JRE)
+    needs: build-cli
+    runs-on: windows-latest
+    steps:
+      - name: Download CLI action artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: portfolio-cli-artifacts
+          path: dist
+
+      - name: Verify checksum and run Windows x86_64 CLI without system JRE
+        shell: pwsh
+        env:
+          EXPECTED_VERSION: ${{ needs.build-cli.outputs.cli_version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $workDir = Join-Path $env:RUNNER_TEMP "pp-cli-win-test"
+          if (Test-Path -LiteralPath $workDir) { Remove-Item -Recurse -Force -LiteralPath $workDir }
+          New-Item -ItemType Directory -Path $workDir | Out-Null
+
+          $zip = Get-ChildItem -Path "dist" -Filter "PortfolioPerformanceCLI-*-win32-x86_64.zip" | Select-Object -First 1
+          if (-not $zip) { throw "Windows CLI zip artifact not found" }
+
+          $expectedHashLine = Get-Content (Join-Path "dist" "SHA256SUMS.txt") | Where-Object { $_ -match "\s$([regex]::Escape($zip.Name))$" } | Select-Object -First 1
+          if (-not $expectedHashLine) { throw "Checksum entry not found for $($zip.Name)" }
+          $expectedHash = ($expectedHashLine -split '\s+')[0].ToLowerInvariant()
+          $actualHash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $expectedHash) {
+            throw "SHA-256 mismatch for $($zip.Name): expected $expectedHash, got $actualHash"
+          }
+
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $workDir -Force
+
+          # Remove any system Java from PATH and clear JAVA_HOME to prove bundled JRE execution
+          Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue
+          $filteredPath = ($env:PATH -split ';') | Where-Object {
+            $entry = $_.Trim().Trim('"')
+            $entry -and -not (Test-Path -LiteralPath (Join-Path $entry 'java.exe'))
+          }
+          $env:PATH = ($filteredPath -join ';')
+          if (Get-Command java -ErrorAction SilentlyContinue) {
+            throw "Expected no system java on filtered PATH"
+          }
+
+          $cli = Join-Path $workDir "portfolio-cli\portfolio-cli.cmd"
+
+          function Invoke-Cli {
+            param([string[]]$CliArgs)
+            $output = & $cli @CliArgs
+            if ($LASTEXITCODE -ne 0) {
+              throw "CLI exited with code $LASTEXITCODE for args: $($CliArgs -join ' ')"
+            }
+            return $output
+          }
+
+          $versionJson = (Invoke-Cli @('--version', '--json')) -join "`n"
+          Write-Host $versionJson
+          if ($env:EXPECTED_VERSION) {
+            $parsed = $versionJson | ConvertFrom-Json
+            if ($parsed.version -ne $env:EXPECTED_VERSION) {
+              throw "Expected CLI version '$($env:EXPECTED_VERSION)', got '$($parsed.version)'"
+            }
+          }
+
+          $portfolioBin = Join-Path $workDir "sample.portfolio"
+          $portfolioXml = Join-Path $workDir "sample.xml"
+          $portfolioEnc = Join-Path $workDir "sample-enc.portfolio"
+
+          Invoke-Cli @('init', $portfolioBin, '--base-currency', 'EUR', '--account', 'Cash', '--portfolio', 'Depot') | Out-Host
+          Invoke-Cli @('securities', 'add', $portfolioBin, '--name', 'Test ETF', '--isin', 'IE00BK5BQT80', '--currency', 'EUR') | Out-Host
+          Invoke-Cli @('convert', $portfolioBin, $portfolioXml) | Out-Host
+          Invoke-Cli @('convert', $portfolioXml, $portfolioEnc, '--format', 'binary-aes256', '--new-password', 'ci-secret') | Out-Host
+          Invoke-Cli @('--json', 'info', $portfolioEnc, '--password', 'ci-secret') | Out-Host
+          Invoke-Cli @('validate', $portfolioEnc, '--password', 'ci-secret', '--strict') | Out-Host
+
+  release:
+    name: Create GitHub Release
+    needs:
+      - build-cli
+      - verify-linux
+      - verify-windows
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download CLI action artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: portfolio-cli-artifacts
+          path: release-assets
+
+      - name: Publish GitHub Release with CLI artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+          CLI_VERSION: ${{ needs.build-cli.outputs.cli_version }}
+        run: |
+          set -euo pipefail
+          ls -lh release-assets/
+
+          PRERELEASE_FLAG=()
+          if [[ "${CLI_VERSION}" == *-* ]]; then
+            PRERELEASE_FLAG+=(--prerelease)
+          fi
+
+          if gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --clobber
+          else
+            gh release create "${TAG_NAME}" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "Portfolio Performance CLI ${TAG_NAME}" \
+              --generate-notes \
+              --verify-tag \
+              ${PRERELEASE_FLAG[@]+"${PRERELEASE_FLAG[@]}"}
+          fi
