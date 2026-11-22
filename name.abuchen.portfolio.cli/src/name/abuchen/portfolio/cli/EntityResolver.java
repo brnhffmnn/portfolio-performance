@@ -10,6 +10,7 @@ import name.abuchen.portfolio.model.Portfolio;
 import name.abuchen.portfolio.model.Security;
 import name.abuchen.portfolio.model.Transaction;
 import name.abuchen.portfolio.model.TransactionPair;
+import name.abuchen.portfolio.model.Watchlist;
 
 /**
  * Resolves model entities by UUID or human-friendly identifiers (name, ISIN,
@@ -97,6 +98,37 @@ public final class EntityResolver
                         .filter(s -> s.getName() != null && s.getName().equalsIgnoreCase(query))
                         .toList();
         return requireSingle("security", query, byName, EntityResolver::describeSecurity);
+    }
+
+    public static Watchlist resolveWatchlist(Client client, String name)
+    {
+        if (name == null || name.isBlank())
+            throw CliException.usage("Watchlist name must not be empty");
+
+        String query = name.trim();
+
+        List<Watchlist> exact = client.getWatchlists().stream()
+                        .filter(w -> query.equals(w.getName()))
+                        .toList();
+        if (exact.size() == 1)
+            return exact.get(0);
+        if (exact.size() > 1)
+            throw CliException.ambiguous("Multiple watchlists match '" + query + "'");
+
+        List<Watchlist> matches = client.getWatchlists().stream()
+                        .filter(w -> w.getName() != null && w.getName().equalsIgnoreCase(query))
+                        .toList();
+
+        if (matches.isEmpty())
+            throw CliException.notFound("No watchlist found matching '" + query + "'");
+
+        if (matches.size() > 1)
+        {
+            String candidates = matches.stream().map(Watchlist::getName).collect(Collectors.joining(", "));
+            throw CliException.ambiguous("Multiple watchlists match '" + query + "': " + candidates);
+        }
+
+        return matches.get(0);
     }
 
     public static TransactionPair<?> resolveTransaction(Client client, String uuid)

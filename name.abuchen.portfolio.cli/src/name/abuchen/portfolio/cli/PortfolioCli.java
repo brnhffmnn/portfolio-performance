@@ -29,6 +29,7 @@ import name.abuchen.portfolio.cli.commands.SecuritiesCommand;
 import name.abuchen.portfolio.cli.commands.TradesCommand;
 import name.abuchen.portfolio.cli.commands.TransactionsCommand;
 import name.abuchen.portfolio.cli.commands.ValidateCommand;
+import name.abuchen.portfolio.cli.commands.WatchlistsCommand;
 import name.abuchen.portfolio.model.Client;
 
 /**
@@ -64,6 +65,7 @@ public final class PortfolioCli
         register(new AccountsCommand());
         register(new PortfoliosCommand());
         register(new SecuritiesCommand());
+        register(new WatchlistsCommand());
         register(new PricesCommand());
         register(new TransactionsCommand());
         register(new HoldingsCommand());

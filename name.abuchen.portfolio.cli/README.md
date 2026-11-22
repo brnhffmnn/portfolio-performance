@@ -79,6 +79,8 @@ portfolio-cli convert my.xml secure.portfolio --format binary-aes256 --new-passw
 portfolio-cli accounts list my.portfolio
 portfolio-cli portfolios list my.portfolio
 portfolio-cli securities list my.portfolio --search Apple
+portfolio-cli watchlists list my.portfolio
+portfolio-cli watchlists list my.portfolio "Tech Stocks"
 portfolio-cli prices list my.portfolio AAPL --from 2024-01-01
 portfolio-cli transactions list my.portfolio --type BUY --json
 portfolio-cli holdings my.portfolio --date 2025-12-31 --json
@@ -95,6 +97,12 @@ All mutation commands preserve the original file format by default, or accept `-
 portfolio-cli accounts add my.portfolio --name "Broker Cash" --currency EUR
 portfolio-cli portfolios add my.portfolio --name "Main Depot" --reference-account "Broker Cash"
 portfolio-cli securities add my.portfolio --name "Apple Inc." --isin US0378331005 --ticker AAPL --currency USD
+
+# Manage watchlists
+portfolio-cli watchlists create my.portfolio "Tech Stocks"
+portfolio-cli watchlists add my.portfolio "Tech Stocks" AAPL
+portfolio-cli watchlists remove my.portfolio "Tech Stocks" AAPL
+portfolio-cli watchlists delete my.portfolio "Tech Stocks"
 
 # Add or batch-import historical prices (CSV or JSON)
 portfolio-cli prices add my.portfolio AAPL --date 2025-01-15 --value 230.50 --latest

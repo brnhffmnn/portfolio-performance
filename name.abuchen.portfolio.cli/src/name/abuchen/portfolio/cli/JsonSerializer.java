@@ -234,6 +234,36 @@ public final class JsonSerializer
         return json;
     }
 
+    public static JsonObject watchlist(Watchlist watchlist)
+    {
+        JsonObject json = new JsonObject();
+        json.addProperty("name", watchlist.getName());
+        json.addProperty("securityCount", watchlist.getSecurities().size());
+
+        JsonArray secUuids = new JsonArray();
+        JsonArray securities = new JsonArray();
+        for (Security s : watchlist.getSecurities())
+        {
+            secUuids.add(s.getUUID());
+            JsonObject sj = new JsonObject();
+            sj.addProperty("uuid", s.getUUID());
+            sj.addProperty("name", s.getName());
+            if (s.getCurrencyCode() != null)
+                sj.addProperty("currencyCode", s.getCurrencyCode());
+            if (s.getIsin() != null)
+                sj.addProperty("isin", s.getIsin());
+            if (s.getWkn() != null)
+                sj.addProperty("wkn", s.getWkn());
+            if (s.getTickerSymbol() != null)
+                sj.addProperty("tickerSymbol", s.getTickerSymbol());
+            sj.addProperty("retired", s.isRetired());
+            securities.add(sj);
+        }
+        json.add("securityUuids", secUuids);
+        json.add("securities", securities);
+        return json;
+    }
+
     public static JsonObject price(SecurityPrice price, String currencyCode)
     {
         JsonObject json = new JsonObject();
